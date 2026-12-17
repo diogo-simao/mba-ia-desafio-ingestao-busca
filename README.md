@@ -1,155 +1,100 @@
-# Ingestão e Busca Semântica com LangChain e Postgres
+# Ingestão e busca semântica com LangChain e Postgres
 
-## Objetivo
+CLI que responde perguntas com base apenas no conteúdo de um PDF. A ingestão divide o PDF em chunks e grava os embeddings no PostgreSQL com pgVector. O chat busca os trechos mais próximos da pergunta e os envia a uma LLM.
 
-Você deve entregar um software capaz de:
+Desafio técnico do MBA em Engenharia de Software com IA da Full Cycle.
 
-- Ingestão: Ler um arquivo PDF e salvar suas informações em um banco de dados PostgreSQL com extensão pgVector.
-- Busca: Permitir que o usuário faça perguntas via linha de comando (CLI) e receba respostas baseadas apenas no conteúdo do PDF.
+## Pré-requisitos
 
-## Exemplo no CLI
+- Python 3.12
+- Docker com Docker Compose
+- Uma chave de API da OpenAI ou do Google Gemini (ou o Ollama, para rodar sem chave)
 
-Faça sua pergunta:
+## Como executar
+
+1. Crie o ambiente virtual e instale as dependências:
+
+```bash
+python3 -m venv venv
+source venv/bin/activate
+pip install -r requirements.txt
+```
+
+2. Crie o `.env` e preencha `OPENAI_API_KEY` **ou** `GOOGLE_API_KEY`:
+
+```bash
+cp .env.example .env
+```
+
+3. Suba o banco de dados:
+
+```bash
+docker compose up -d
+```
+
+4. Faça a ingestão do PDF:
+
+```bash
+python src/ingest.py
+```
+
+5. Abra o chat (digite `sair` para encerrar):
+
+```bash
+python src/chat.py
+```
+
+Exemplo:
 
 ```
 PERGUNTA: Qual o faturamento da Empresa SuperTechIABrazil?
-RESPOSTA: O faturamento foi de 10 milhões de reais.
-
----
-
-Perguntas fora do contexto:
+RESPOSTA: O faturamento foi de R$ 10.000.000,00.
 
 PERGUNTA: Quantos clientes temos em 2024?
 RESPOSTA: Não tenho informações necessárias para responder sua pergunta.
 ```
 
-## Tecnologias obrigatórias
+A redação da resposta varia conforme o modelo.
 
-- Linguagem: Python
-- Framework: LangChain
-- Banco de dados: PostgreSQL + pgVector
-- Execução do banco de dados: Docker & Docker Compose (docker-compose fornecido no repositório de exemplo)
+## Configuração
 
-## Pacotes recomendados
+| Variável | Para que serve |
+| --- | --- |
+| `LLM_PROVIDER` | `openai`, `gemini` ou `ollama`. Vazio, usa o provedor da chave preenchida (OpenAI primeiro) |
+| `OPENAI_API_KEY`, `OPENAI_EMBEDDING_MODEL`, `OPENAI_LLM_MODEL` | Chave e modelos da OpenAI |
+| `GOOGLE_API_KEY`, `GOOGLE_EMBEDDING_MODEL`, `GOOGLE_LLM_MODEL` | Chave e modelos do Gemini |
+| `OLLAMA_BASE_URL`, `OLLAMA_EMBEDDING_MODEL`, `OLLAMA_LLM_MODEL` | Endereço e modelos do Ollama |
+| `POSTGRES_PORT` | Porta do banco na máquina. Se mudar, ajuste também a `DATABASE_URL` |
+| `DATABASE_URL` | Conexão com o PostgreSQL |
+| `PG_VECTOR_COLLECTION_NAME` | Nome da collection no pgVector |
+| `PDF_PATH` | Caminho do PDF, absoluto ou relativo à raiz do projeto |
 
-- Split: `from langchain_text_splitters import RecursiveCharacterTextSplitter`
-- Embeddings (OpenAI): `from langchain_openai import OpenAIEmbeddings`
-- Embeddings (Gemini): `from langchain_google_genai import GoogleGenerativeAIEmbeddings`
-- PDF: `from langchain_community.document_loaders import PyPDFLoader`
-- Ingestão: `from langchain_postgres import PGVector`
-- Busca: `similarity_search_with_score(query, k=10)`
+**Trocou de provedor ou de modelo de embeddings?** Rode `python src/ingest.py` de novo. Cada execução apaga a collection e refaz a ingestão do zero, porque vetores de modelos diferentes não são comparáveis.
 
-## OpenAI
+**Usando o plano gratuito do Gemini?** A ingestão consome quase toda a cota de tokens por minuto. Se o chat avisar sobre limite de uso logo depois dela, aguarde um minuto e pergunte de novo.
 
-- Crie uma API Key da OpenAI.
-- Você vai precisar de um modelo de embeddings e de um modelo de LLM para responder. Consulte a documentação oficial da OpenAI para ver os modelos disponíveis.
+### Rodar sem chave, com Ollama
 
-## Gemini
-
-- Crie uma API Key da Google.
-- Você vai precisar de um modelo de embeddings e de um modelo de LLM para responder. Consulte a documentação oficial do Google para ver os modelos disponíveis.
-
-Os limites de requisições gratuitas dos modelos podem mudar com frequência. Para informações atualizadas, consulte a documentação oficial do Google.
-
-## Escolha dos modelos
-
-Este desafio não fixa modelos. Nomes e versões mudam com frequência e alguns são descontinuados, então faz parte do desafio consultar a documentação oficial do provedor que você escolher, ver quais modelos estão disponíveis no momento e selecionar os que atendem ao objetivo. Para o volume deste desafio, os modelos mais leves e baratos de cada provedor são suficientes.
-
-Atenção: modelos de embedding diferentes geram vetores com dimensões diferentes. A tabela de vetores é criada na primeira ingestão, já com a dimensão do modelo que você escolheu. Se você trocar de modelo de embeddings depois disso, a ingestão passa a falhar por incompatibilidade de dimensão. Nesse caso é responsabilidade sua apagar a collection existente (ou o volume do banco) e refazer a ingestão do zero com o novo modelo.
-
-## Requisitos
-
-### 1. Ingestão do PDF
-
-- O PDF deve ser dividido em chunks de 1000 caracteres com overlap de 150.
-- Cada chunk deve ser convertido em embedding.
-- Os vetores devem ser armazenados no banco de dados PostgreSQL com pgVector.
-
-### 2. Consulta via CLI
-
-Criar um script Python para simular um chat no terminal.
-
-Passos ao receber uma pergunta:
-
-- Vetorizar a pergunta.
-- Buscar os 10 resultados mais relevantes (k=10) no banco vetorial.
-- Montar o prompt e chamar a LLM.
-- Retornar a resposta ao usuário.
-
-Prompt a ser utilizado:
-
-```
-CONTEXTO:
-{resultados concatenados do banco de dados}
-
-REGRAS:
-- Responda somente com base no CONTEXTO.
-- Se a informação não estiver explicitamente no CONTEXTO, responda:
-  "Não tenho informações necessárias para responder sua pergunta."
-- Nunca invente ou use conhecimento externo.
-- Nunca produza opiniões ou interpretações além do que está escrito.
-
-EXEMPLOS DE PERGUNTAS FORA DO CONTEXTO:
-Pergunta: "Qual é a capital da França?"
-Resposta: "Não tenho informações necessárias para responder sua pergunta."
-
-Pergunta: "Quantos clientes temos em 2024?"
-Resposta: "Não tenho informações necessárias para responder sua pergunta."
-
-Pergunta: "Você acha isso bom ou ruim?"
-Resposta: "Não tenho informações necessárias para responder sua pergunta."
-
-PERGUNTA DO USUÁRIO:
-{pergunta do usuário}
-
-RESPONDA A "PERGUNTA DO USUÁRIO"
+```bash
+ollama pull bge-m3
+ollama pull qwen2.5:3b
 ```
 
-## Estrutura obrigatória do projeto
+Depois, defina `LLM_PROVIDER=ollama` no `.env`. Serve para testar o fluxo, mas o modelo de 3B às vezes erra a leitura da tabela.
 
-Faça um fork do repositório para utilizar a estrutura abaixo: https://github.com/devfullcycle/mba-ia-desafio-ingestao-busca
+## Como funciona
 
-```
-├── docker-compose.yml
-├── requirements.txt      # Dependências
-├── .env.example          # Template das variáveis de ambiente
-├── src/
-│   ├── ingest.py         # Script de ingestão do PDF
-│   ├── search.py         # Script de busca
-│   ├── chat.py           # CLI para interação com usuário
-├── document.pdf          # PDF para ingestão
-└── README.md             # Instruções de execução
-```
+- **Ingestão (`src/ingest.py`)**: lê o PDF com `PyPDFLoader`, divide em chunks de 1000 caracteres com overlap de 150 e grava os embeddings no pgVector.
+- **Busca (`src/search.py`)**: vetoriza a pergunta, busca os 10 chunks mais próximos, monta o prompt e chama a LLM.
+- **Chat (`src/chat.py`)**: lê as perguntas no terminal e mostra as respostas.
+- **Provedores (`src/providers.py`)**: lê o `.env` e cria os modelos e a conexão com o banco.
 
-## VirtualEnv para Python
+O PDF é uma tabela, e o cabeçalho com o nome das colunas só aparece na primeira página. Sem ele, a LLM recebe linhas como `Empresa X R$ 1.000,00 1990` sem saber o que é cada valor. Por isso a ingestão guarda o cabeçalho no metadado de cada chunk, e a busca o coloca antes do trecho ao montar o contexto.
 
-Crie e ative um ambiente virtual antes de instalar dependências:
+## Encerrar
 
-```
-python3 -m venv venv
-source venv/bin/activate
+```bash
+docker compose down
 ```
 
-## Ordem de execução
-
-1. Subir o banco de dados:
-
-```
-docker compose up -d
-```
-
-2. Executar ingestão do PDF:
-
-```
-python src/ingest.py
-```
-
-3. Rodar o chat:
-
-```
-python src/chat.py
-```
-
-## Entregável
-
-Repositório público no GitHub contendo todo o código-fonte e README com instruções claras de execução do projeto.
+Use `docker compose down -v` para apagar também os dados do banco.
